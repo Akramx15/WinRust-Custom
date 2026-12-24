@@ -392,7 +392,7 @@ pub(super) unsafe fn keep_in_place(hwnd: HWND) {
         place(hwnd);
         return;
     }
-    if FULLSCREEN.load(Relaxed) || DESK_HIDE.load(Relaxed) || i18n::style::autohide_mode() == i18n::style::AutoHide::Always {
+    if MANUAL_HIDE.load(Relaxed) || FULLSCREEN.load(Relaxed) || DESK_HIDE.load(Relaxed) || i18n::style::autohide_mode() == i18n::style::AutoHide::Always {
         return;
     }
     if BAR_P.get() < 1.0 {

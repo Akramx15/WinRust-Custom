@@ -19,6 +19,11 @@ pub(super) unsafe fn clock_texts() -> (String, String) {
     clock_texts_for(&t, 0x0400, h24.unwrap_or(off.is_some()), seconds)
 }
 
+pub(super) unsafe fn clock_single_line() -> String {
+    let (tm, dt) = clock_texts();
+    format!("{tm} · {dt}")
+}
+
 pub(super) fn toggle_seconds() {
     let show = !SHOW_SECONDS.get();
     if winrust_common::reg::set_dword(ADVANCED, SECONDS, u32::from(show)) {

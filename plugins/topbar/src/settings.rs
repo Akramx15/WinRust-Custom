@@ -1085,6 +1085,14 @@ unsafe fn rows(s: usize) -> Vec<Row> {
                     relook(true);
                 }),
                 head(t!("Какие видны", "Which are shown", ja: "表示するボタン", pt: "Quais aparecem", zh: "显示哪些", es: "Cuáles se muestran", de: "Welche angezeigt werden", fr: "Éléments affichés", tr: "Hangileri görünsün?", tw: "顯示項目", ko: "표시할 항목")),
+                toggle(t!("Компактная плавающая пилюля", "Minimal floating pill", ja: "ミニマル浮遊ピル", pt: "Pílula flutuante minimalista", zh: "极简悬浮胶囊"), crate::opt(Opt::MinimalPill) != 0, tb(|| {
+                    flip(Opt::MinimalPill);
+                    let bar = BAR.load(Relaxed) as HWND;
+                    if !bar.is_null() {
+                        crate::place(bar);
+                        crate::island::wake();
+                    }
+                })).hint(t!("Только системный трей, виджеты, питание и часы в одну строку", "Tray, CPU/RAM, power and single-line clock only (FullWorkArea)")),
                 toggle(t!("Закреплённые приложения в меню Пуск", "Pinned apps in Start", ja: "スタートのピン留め済みアプリ", pt: "Aplicativos fixados no Iniciar", zh: "开始菜单中的固定应用", cs: "Připnuté aplikace v nabídce Start", es: "Aplicaciones ancladas en Inicio", de: "Angeheftete Apps in Start", fr: "Applications épinglées dans Démarrer", tr: "Başlat'ta sabitlenen uygulamalar", tw: "開始功能表中的釘選應用程式", ko: "시작 메뉴의 고정된 앱"), crate::opt(Opt::NoStartPins) == 0, tb(|| {
                     flip(Opt::NoStartPins);
                     unsafe { crate::fly::pinned_page_option_changed() };

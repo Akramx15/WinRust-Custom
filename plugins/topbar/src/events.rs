@@ -23,6 +23,14 @@ pub(super) unsafe fn app_window() -> HWND {
 
 /// Repaints (GDI+, the costly part) only when something shown changed; `tick`: every 10th tick anyway as a safety net.
 pub(super) unsafe fn repaint_if_changed(hwnd: HWND, tick: bool) {
+    if minimal_pill() && !MANUAL_HIDE.load(Relaxed) && !FULLSCREEN.load(Relaxed) {
+        let mut r: RECT = zeroed();
+        GetWindowRect(hwnd, &mut r);
+        let want = bar_x_w();
+        if (r.left, r.right - r.left, r.bottom - r.top) != (want.0, want.1, bar_h()) {
+            place(hwnd);
+        }
+    }
     if tick && mac_dock() {
         mac::tick(hwnd);
     } else if tick {

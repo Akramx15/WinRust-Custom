@@ -338,7 +338,8 @@ pub(crate) unsafe fn paint(dc: HDC, x0: i32, top: i32, bot: i32) {
     let [_, f_small, _, _] = bar_fonts();
     let ws = slots(dc, f_small, &t); // the widths `width()` gave the layout: a pill keeps its size when it is repainted
     let mut x = x0 + meter + sc(GAP);
-    let (pt, pb) = (top + sc(4), bot - sc(4));
+    let pad = if bot - top <= sc(24) { sc(1) } else { sc(4) };
+    let (pt, pb) = (top + pad, bot - pad);
     for (i, s) in t.iter().enumerate() {
         let w = ws.get(i).copied().unwrap_or(0);
         fill(dc, RECT { left: x, top: pt, right: x + w, bottom: pb }, mix(pal().bg, pal().hover, 0.8), sc(8));

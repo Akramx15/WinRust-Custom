@@ -10,6 +10,11 @@
 //! GDI+ draws the pill's anti-aliased outline as a mask, and the mask becomes the alpha, so the corners stay smooth at
 //! any size (a window region would be jagged).
 use super::*;
+use windows_sys::Win32::Graphics::GdiPlus::{
+    CombineModeReplace, GdipCreateBitmapFromStream, GdipDisposeImage, GdipDrawImageRectRectI,
+    GdipGetImageHeight, GdipGetImageWidth, GdipResetClip, GdipSetClipPath,
+    GdipSetInterpolationMode, GpBitmap, GpImage, InterpolationModeHighQualityBicubic, UnitPixel,
+};
 use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering::Relaxed};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, GetKeyState};
 
@@ -247,8 +252,26 @@ pub(crate) fn spring(mut x: f32, mut v: f32, to: f32, dt: f32) -> (f32, f32) {
     (x, v)
 }
 
-/// The window's top-left y in screen px: under a bar at the top, else at the screen edge (a notch touches it).
+/// Place the island beside the Minimal Pill when active, otherwise centered on the bar's monitor.
+pub(crate) fn compute_island_x_beside_pill(
+    mon_left: i32,
+    mon_w: i32,
+    island_w: i32,
+    pill_rect: Option<(i32, i32, i32, i32)>,
+    gap: i32,
+    min_left: i32,
+) -> i32 {
+    if let Some((px, _py, _pw, _ph)) = pill_rect {
+        return (px - gap - island_w).max(mon_left + min_left);
+    }
+    mon_left + (mon_w - island_w) / 2
+}
+
+/// The window's top-left y in screen px: flush beside the Minimal Pill when active, under a bar at the top, else at the screen edge.
 unsafe fn top_y() -> i32 {
+    if crate::minimal_pill() && at_top() {
+        return if notch() { crate::barmon::top() } else { bar_top() };
+    }
     edge_y() + if notch() { 0 } else { sc(TOP_GAP as i32) }
 }
 
@@ -573,7 +596,7 @@ unsafe fn step(fs: bool) -> bool {
         s.last_frame = t;
         let animate = winrust_common::motion::enabled();
         let ta = match size {
-            _ if !on() || fs => 0.0,
+            _ if !on() || fs || crate::is_manually_hidden() => 0.0,
             Size::Hidden => 0.0,
             Size::Nub => NUB_ALPHA,
             _ => 1.0,
@@ -634,7 +657,7 @@ unsafe fn render(hwnd: HWND, m: Option<&crate::quick::Media>) {
     let (lw, lh, alpha, phase, hot, timer_end) = ST.with_borrow(|s| (s.w, s.h, s.alpha, s.phase, s.hot, s.timer_end));
     let hud = ST.with_borrow(|s| s.hud.as_ref().map(|h| (h.glyph, h.text.clone(), h.level)));
     let (w, h) = (sc(lw.round() as i32).max(2), sc(lh.round() as i32).max(2));
-    let sx = crate::barmon::left() + (crate::barmon::width() - w) / 2;
+    let sx = compute_island_x_beside_pill(crate::barmon::left(), crate::barmon::width(), w, crate::minimal_pill_rect(), sc(8), sc(12));
     let sy = top_y();
 
     let screen = GetDC(null_mut());
@@ -693,11 +716,14 @@ unsafe fn render(hwnd: HWND, m: Option<&crate::quick::Media>) {
         };
         match m {
             Some(m) => {
-                // top row: a tile in the accent's tint, title over artist, the equalizer while it plays
+                // top row: album art (or fallback accent tile), title over artist, the equalizer while it plays
                 let art = RECT { left: sc(14), top: y(12), right: sc(50), bottom: y(48) };
-                round_fill(dc, art, mix(bg, accent, 0.28), sc(18) as f32);
-                SelectObject(dc, fonts.art);
-                text(dc, G_NOTE, art, accent, DT_CENTER);
+                let drew_art = m.art.as_deref().is_some_and(|b| draw_rounded_art(dc, art, sc(14) as f32, b));
+                if !drew_art {
+                    round_fill(dc, art, mix(bg, accent, 0.28), sc(18) as f32);
+                    SelectObject(dc, fonts.art);
+                    text(dc, G_NOTE, art, accent, DT_CENTER);
+                }
                 let right = w - sc(if m.playing { 44 } else { 16 });
                 SelectObject(dc, fonts.title);
                 let title = if m.title.is_empty() { t!("Без названия", "Untitled", ja: "タイトルなし", pt: "Sem título", zh: "无标题", es: "Sin título", de: "Ohne Titel", fr: "Sans titre", tr: "Başlıksız", tw: "未命名") } else { &m.title };
@@ -809,10 +835,20 @@ unsafe fn render(hwnd: HWND, m: Option<&crate::quick::Media>) {
             SelectObject(dc, fonts.semi);
             text(dc, &mmss(left_ms), RECT { left: sc(30), top: top_pad, right: w - sc(10), bottom: h }, white, DT_CENTER);
         } else if let Some(m) = m.filter(|m| m.playing) {
-            // the clock pill with music: the equalizer on the left, the title on the right
-            equalizer(dc, sc(12), mid, phase, accent);
-            SelectObject(dc, fonts.small);
-            text(dc, &m.title, RECT { left: sc(38), top: top_pad, right: w - sc(12), bottom: h }, white, DT_LEFT);
+            // compact with music: mini cover art + title + right equalizer when thumbnail exists, else left equalizer + title
+            let side = (h - top_pad - sc(6)).clamp(sc(14), sc(20));
+            let ay = top_pad + (h - top_pad - side) / 2;
+            let art_r = RECT { left: sc(5), top: ay, right: sc(5) + side, bottom: ay + side };
+            let drew_art = m.art.as_deref().is_some_and(|b| draw_rounded_art(dc, art_r, sc(6) as f32, b));
+            if drew_art {
+                SelectObject(dc, fonts.small);
+                text(dc, &m.title, RECT { left: art_r.right + sc(6), top: top_pad, right: w - sc(34), bottom: h }, white, DT_LEFT);
+                equalizer(dc, w - sc(28), mid, phase, accent);
+            } else {
+                equalizer(dc, sc(12), mid, phase, accent);
+                SelectObject(dc, fonts.small);
+                text(dc, &m.title, RECT { left: sc(38), top: top_pad, right: w - sc(12), bottom: h }, white, DT_LEFT);
+            }
         } else if stats() && lw > (COMPACT.0 + COMPACT_STATS.0) / 2.0 {
             // the clock, then the processor, the memory and the network
             SelectObject(dc, fonts.semi);
@@ -885,6 +921,135 @@ unsafe fn round_fill(dc: HDC, r: RECT, c: u32, d: f32) {
 /// The pill's shape in white on black: `d` is the corner diameter; a notch keeps square top corners.
 unsafe fn pill_mask(dc: HDC, w: i32, h: i32, d: f32, square_top: bool) {
     gp_rounded(dc, 0.0, 0.0, w as f32, h as f32, d, square_top, 0xFFFF_FFFF);
+}
+
+/// Center-cropped aspect-fill source rectangle `(sx, sy, sw, sh)` inside `(src_w, src_h)` for `(dst_w, dst_h)`.
+pub(crate) fn cover_crop(src_w: i32, src_h: i32, dst_w: i32, dst_h: i32) -> (i32, i32, i32, i32) {
+    if src_w <= 0 || src_h <= 0 || dst_w <= 0 || dst_h <= 0 {
+        return (0, 0, src_w.max(1), src_h.max(1));
+    }
+    let lhs = src_w as i64 * dst_h as i64;
+    let rhs = dst_w as i64 * src_h as i64;
+    if lhs > rhs {
+        let cw = ((rhs / dst_h as i64) as i32).clamp(1, src_w);
+        ((src_w - cw) / 2, 0, cw, src_h)
+    } else if lhs < rhs {
+        let ch = ((lhs / dst_w as i64) as i32).clamp(1, src_h);
+        (0, (src_h - ch) / 2, src_w, ch)
+    } else {
+        (0, 0, src_w, src_h)
+    }
+}
+
+thread_local! {
+    static ART_CACHE: RefCell<Option<(u64, *mut GpBitmap, i32, i32)>> = const { RefCell::new(None) };
+}
+
+fn art_key(bytes: &[u8]) -> u64 {
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325 ^ (bytes.as_ptr() as u64);
+    let mut mix_u64 = |v: u64| {
+        h ^= v;
+        h = h.wrapping_mul(0x1000_0000_01b3);
+    };
+    mix_u64(bytes.len() as u64);
+    for &b in bytes.iter().take(256) {
+        mix_u64(b as u64);
+    }
+    if bytes.len() > 256 {
+        for &b in bytes[bytes.len() - 256..].iter() {
+            mix_u64(b as u64);
+        }
+    }
+    h
+}
+
+unsafe fn cached_art(bytes: &[u8]) -> Option<(*mut GpBitmap, i32, i32)> {
+    if bytes.is_empty() {
+        return None;
+    }
+    let key = art_key(bytes);
+    if let Some(hit) = ART_CACHE.with_borrow(|c| {
+        c.filter(|&(k, bmp, w, h)| k == key && !bmp.is_null() && w > 0 && h > 0)
+            .map(|(_, bmp, w, h)| (bmp, w, h))
+    }) {
+        return Some(hit);
+    }
+    let stream = windows::Win32::UI::Shell::SHCreateMemStream(Some(bytes))?;
+    let mut bmp: *mut GpBitmap = null_mut();
+    let raw = windows::core::Interface::as_raw(&stream);
+    if GdipCreateBitmapFromStream(raw, &mut bmp) != 0 || bmp.is_null() {
+        return None;
+    }
+    let (mut iw, mut ih) = (0u32, 0u32);
+    if GdipGetImageWidth(bmp as *mut GpImage, &mut iw) != 0
+        || GdipGetImageHeight(bmp as *mut GpImage, &mut ih) != 0
+        || iw == 0
+        || ih == 0
+    {
+        GdipDisposeImage(bmp as *mut GpImage);
+        return None;
+    }
+    let (iw, ih) = (iw as i32, ih as i32);
+    ART_CACHE.with_borrow_mut(|c| {
+        if let Some((_, old, _, _)) = c.take() {
+            if !old.is_null() {
+                GdipDisposeImage(old as *mut GpImage);
+            }
+        }
+        *c = Some((key, bmp, iw, ih));
+    });
+    Some((bmp, iw, ih))
+}
+
+unsafe fn draw_rounded_art(dc: HDC, r: RECT, d: f32, bytes: &[u8]) -> bool {
+    let Some((bmp, iw, ih)) = cached_art(bytes) else {
+        return false;
+    };
+    let (dw, dh) = (r.right - r.left, r.bottom - r.top);
+    if dw <= 0 || dh <= 0 {
+        return false;
+    }
+    let (sx, sy, sw, sh) = cover_crop(iw, ih, dw, dh);
+    let mut g: *mut GpGraphics = null_mut();
+    if GdipCreateFromHDC(dc, &mut g) != 0 || g.is_null() {
+        return false;
+    }
+    GdipSetSmoothingMode(g, SmoothingModeAntiAlias);
+    GdipSetPixelOffsetMode(g, PixelOffsetModeHalf);
+    GdipSetInterpolationMode(g, InterpolationModeHighQualityBicubic);
+    let (x, y, w, h) = (r.left as f32, r.top as f32, dw as f32, dh as f32);
+    let d = d.min(w).min(h).max(1.0);
+    let mut path: *mut GpPath = null_mut();
+    if GdipCreatePath(FillModeAlternate, &mut path) != 0 || path.is_null() {
+        GdipDeleteGraphics(g);
+        return false;
+    }
+    GdipAddPathArc(path, x, y, d, d, 180.0, 90.0);
+    GdipAddPathArc(path, x + w - d, y, d, d, 270.0, 90.0);
+    GdipAddPathArc(path, x + w - d, y + h - d, d, d, 0.0, 90.0);
+    GdipAddPathArc(path, x, y + h - d, d, d, 90.0, 90.0);
+    GdipClosePathFigure(path);
+    GdipSetClipPath(g, path, CombineModeReplace);
+    GdipDrawImageRectRectI(
+        g,
+        bmp as *mut GpImage,
+        r.left,
+        r.top,
+        dw,
+        dh,
+        sx,
+        sy,
+        sw,
+        sh,
+        UnitPixel,
+        null_mut(),
+        0,
+        null_mut(),
+    );
+    GdipResetClip(g);
+    GdipDeletePath(path);
+    GdipDeleteGraphics(g);
+    true
 }
 
 unsafe fn gp_rounded(dc: HDC, x: f32, y: f32, w: f32, h: f32, d: f32, square_top: bool, argb: u32) {
@@ -977,7 +1142,7 @@ unsafe fn pointer_in(hwnd: HWND, open: bool) -> Option<(i32, i32)> {
         let m = if open { sc(8) } else { 0 };
         return (p.x >= r.left - m && p.x < r.right + m && p.y >= edge && p.y < r.bottom + m).then(|| (p.x - r.left, p.y - r.top));
     }
-    let cx = crate::barmon::left() + crate::barmon::width() / 2;
+    let cx = compute_island_x_beside_pill(crate::barmon::left(), crate::barmon::width(), sc(NUB.0 as i32), crate::minimal_pill_rect(), sc(8), sc(12)) + sc(NUB.0 as i32) / 2;
     ((p.x - cx).abs() <= sc(28) && p.y >= edge && p.y < edge + sc(3).max(2)).then_some((-1, -1))
 }
 
@@ -1191,6 +1356,13 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
                 s.dirty = true;
             });
             SetTimer(h, TIMER, FRAME_MS, None);
+            0
+        }
+        WM_MOUSEWHEEL => {
+            let bar = crate::BAR.load(Relaxed) as HWND;
+            if !bar.is_null() {
+                PostMessageW(bar, WM_MOUSEWHEEL, wp, lp);
+            }
             0
         }
         WM_MOUSEACTIVATE => MA_NOACTIVATE as LRESULT,

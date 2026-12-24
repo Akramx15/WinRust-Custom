@@ -388,7 +388,28 @@ pub(crate) unsafe extern "system" fn kb_hook(n: i32, w: WPARAM, l: LPARAM) -> LR
                 }
             }
         }
+        let held = |vk: u16| GetAsyncKeyState(vk as i32) < 0;
+        // Win+Tab: without Explorer, open WinRust's live Window Grid (also accepts WinRings Hot Corner's injected Win+Tab)
+        if !EXPLORER_UP.load(Relaxed) && k.vkCode == VK_TAB as u32 && (held(VK_LWIN) || held(VK_RWIN)) && !held(VK_CONTROL) && !held(VK_MENU) {
+            if down0 {
+                WIN_ALONE.store(false, Relaxed);
+                keybd_event(0xE8, 0, 0, 0);
+                keybd_event(0xE8, 0, KEYEVENTF_KEYUP, 0);
+                PostMessageW(BAR.load(Relaxed) as HWND, crate::WIN_TAB_GRID, 0, 0);
+            }
+            return 1;
+        }
         if k.flags & LLKHF_INJECTED == 0 {
+            // Win+Shift+`: toggle bar visibility (Akram Minimal Pill quick hide/show)
+            if k.vkCode == 0xC0 && (held(VK_LWIN) || held(VK_RWIN)) && held(VK_SHIFT) && !held(VK_CONTROL) && !held(VK_MENU) {
+                if down0 {
+                    WIN_ALONE.store(false, Relaxed);
+                    keybd_event(0xE8, 0, 0, 0);
+                    keybd_event(0xE8, 0, KEYEVENTF_KEYUP, 0);
+                    PostMessageW(BAR.load(Relaxed) as HWND, crate::TOGGLE_PILL_HIDE, 0, 0);
+                }
+                return 1;
+            }
             if !down0 && WIN_HELD.load(Relaxed) == k.vkCode {
                 WIN_HELD.store(0, Relaxed); // also when Win was let go first
             }

@@ -246,6 +246,27 @@ const EXPLORER_GONE: u32 = WM_APP + 24; // posted by watch_explorer: the process
 const CLOSE_HOST: u32 = WM_APP + 27; // sent by close_bar: wp 0 = release host for Explorer, 1 = restore after rollback
 const HOST_TIMER: usize = 45; // tray host gone with explorer: is the new explorer the shell yet (host_back)
 const SNIP: u32 = WM_APP + 13; // posted by the keyboard hook: PrtSc / Win+Shift+S with no explorer to handle them
+const WIN_TAB_GRID: u32 = WM_APP + 50; // posted by the keyboard hook: Win+Tab -> live Window Grid
+const TOGGLE_PILL_HIDE: u32 = WM_APP + 51; // posted by the keyboard hook: Win+Shift+` -> toggle bar visibility
+static MANUAL_HIDE: AtomicBool = AtomicBool::new(false);
+static PILL_RECT: Mutex<Option<(i32, i32, i32, i32)>> = Mutex::new(None);
+/// Akram's ultra-slim floating top pill (tray + CPU/RAM + system + power + single-line clock; no app buttons/Start).
+pub(crate) fn minimal_pill() -> bool {
+    opt(Opt::MinimalPill) != 0 && !vert()
+}
+pub(crate) fn minimal_pill_rect() -> Option<(i32, i32, i32, i32)> {
+    *PILL_RECT.lock().unwrap()
+}
+pub(crate) fn is_manually_hidden() -> bool {
+    MANUAL_HIDE.load(Relaxed)
+}
+/// Pure placement calculation for Minimal Pill: hugs its right-aligned content while leaving `right_margin` free for window caption buttons.
+pub(crate) fn compute_minimal_pill_x_w(screen_w: i32, content_w: i32, right_margin: i32, min_w: i32, min_left: i32) -> (i32, i32) {
+    let max_w = (screen_w - right_margin - min_left).max(min_w);
+    let w = content_w.clamp(min_w, max_w);
+    let x = (screen_w - right_margin - w).max(min_left);
+    (x, w)
+}
 static EXPLORER_UP: AtomicBool = AtomicBool::new(true); // explorer's taskbar exists (it handles PrtSc itself then); refreshed by the bar
 
 /// Windows' own Win+Space switcher lives in Explorer (#400: seen as the shell with no taskbar but ours).
@@ -292,8 +313,8 @@ struct Cds {
 
 /// The bar's small settings: a number in a file of its own, 0 = the default. Read once, the paint code asks for them all the time.
 #[derive(Clone, Copy)]
-pub(crate) enum Opt { NoSearch, NoTaskView, NoGear, StartFirst, Keyboard, BigAltTab, HideDelay, SearchPill, FontPct, NoToasts, CpuWidget, MemWidget, NoStore, NoAltHover, MenuClick, OwnMonitor, PrtScRegion, NoKill, NeverCombine, PreviewGlass, AppIconPx, Island, IslandNotch, IslandSlim, NetWidget, NoSnip, FitContent, IslandKeepOpen, IndicatorStyle, StartGrid, NoDiscordCount, IslandRest, IslandQuiet, StartAll, ShotAlways, ShotNoClip, ShotNoFile, ShotFormat, ShotQuality, ShotUpload, ShotKey, GroupClick, NoDragSnap, TrayIconPx, GpuWidget, RecycleBin, NoLang, NoStartPins, NoIconContrast, Spacing, PowerOrder, MidNew, CompactStats, IslandStats, IslandSpeed, IslandDelay, IslandFullscreen, FloatDock, StartRecent, NoMenuHints, DragCancel, NavigationIconPx, RecNoSound, SecondNoStart, SecondNoPins, SecondNoTray, SecondNoClock }
-pub(crate) const OPTS: [(Opt, &str); 67] = [
+pub(crate) enum Opt { NoSearch, NoTaskView, NoGear, StartFirst, Keyboard, BigAltTab, HideDelay, SearchPill, FontPct, NoToasts, CpuWidget, MemWidget, NoStore, NoAltHover, MenuClick, OwnMonitor, PrtScRegion, NoKill, NeverCombine, PreviewGlass, AppIconPx, Island, IslandNotch, IslandSlim, NetWidget, NoSnip, FitContent, IslandKeepOpen, IndicatorStyle, StartGrid, NoDiscordCount, IslandRest, IslandQuiet, StartAll, ShotAlways, ShotNoClip, ShotNoFile, ShotFormat, ShotQuality, ShotUpload, ShotKey, GroupClick, NoDragSnap, TrayIconPx, GpuWidget, RecycleBin, NoLang, NoStartPins, NoIconContrast, Spacing, PowerOrder, MidNew, CompactStats, IslandStats, IslandSpeed, IslandDelay, IslandFullscreen, FloatDock, StartRecent, NoMenuHints, DragCancel, NavigationIconPx, RecNoSound, SecondNoStart, SecondNoPins, SecondNoTray, SecondNoClock, MinimalPill }
+pub(crate) const OPTS: [(Opt, &str); 68] = [
     (Opt::NoSearch, "topbar-no-search.txt"),
     (Opt::NoTaskView, "topbar-no-taskview.txt"),
     (Opt::NoGear, "topbar-no-gear.txt"),
@@ -361,6 +382,7 @@ pub(crate) const OPTS: [(Opt, &str); 67] = [
     (Opt::SecondNoPins, "topbar-second-no-pins.txt"), // 1: the second screens' bars show no pinned apps that are not running
     (Opt::SecondNoTray, "topbar-second-no-tray.txt"), // 1: the second screens' bars have no tray icons or overflow button
     (Opt::SecondNoClock, "topbar-second-no-clock.txt"), // 1: the second screens' bars have no clock
+    (Opt::MinimalPill, "topbar-minimal-pill.txt"), // 1: Akram's ultra-slim floating top pill
 ];
 
 thread_local! {
@@ -1129,6 +1151,23 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             // everything of ours (the desktop corner would take the selection's first click)
             mac::corner_hide();
             clip::start(wp == 6);
+        }
+        WIN_TAB_GRID => {
+            if !find_other("Shell_TrayWnd").is_null() {
+                keys(&[VK_LWIN, VK_TAB]);
+            } else if IsWindowVisible(SWWND.get()) != 0 {
+                SWITCHING.store(false, Relaxed);
+                alt_done(true);
+            } else {
+                SWITCHING.store(true, Relaxed);
+                alt_tab(false);
+            }
+        }
+        TOGGLE_PILL_HIDE => {
+            let hide = !MANUAL_HIDE.load(Relaxed);
+            MANUAL_HIDE.store(hide, Relaxed);
+            bar_anim(hwnd);
+            island::wake();
         }
         VOLKEY => {
             if wp == 2 { toggle_mute() } else { add_volume(if wp == 0 { 4 } else { -4 }) }

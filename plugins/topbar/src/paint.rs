@@ -631,7 +631,8 @@ pub(super) unsafe fn paint(hwnd: HWND) {
     let hot = if dragging.is_some() { -1 } else { HOT.get() };
     let active_bg = mix(pal().active, pal().accent, 0.12); // the focused app's button: a hint of the accent, not plain grey
 
-    paint_lead(dc, &l, hot, f_glyph, cell);
+    if !minimal_pill() {
+        paint_lead(dc, &l, hot, f_glyph, cell);
 
     // Start, pinned apps, open windows (center)
     SelectObject(dc, f_txt);
@@ -707,8 +708,9 @@ pub(super) unsafe fn paint(hwnd: HWND) {
         SLIDE.with_borrow_mut(|v| v.retain(|(k, _)| keys.iter().any(|x| x.as_ref() == Some(k)))); // closed windows leave no entry
     });
 
-    // a hairline between the app buttons and the tray side
-    fill(dc, RECT { left: l.apps.0 - sc(5), top: mid - sc(9), right: l.apps.0 - sc(5) + 1, bottom: mid + sc(9) }, pal().line, 0);
+        // a hairline between the app buttons and the tray side
+        fill(dc, RECT { left: l.apps.0 - sc(5), top: mid - sc(9), right: l.apps.0 - sc(5) + 1, bottom: mid + sc(9) }, pal().line, 0);
+    }
 
     // tray apps
     let has_chevron = tray::chevron_shown();
@@ -782,14 +784,20 @@ pub(super) unsafe fn paint(hwnd: HWND) {
         xd += sc(SYS_DEV);
     }
 
-    // time (semibold) over the date (dimmed); the cell is as wide as the wider line, so both get the same air
+    // time (semibold) over the date (dimmed), or crisp single line in Minimal Pill mode
     let cb = cell(l.clock.0, l.clock.1 - l.clock.0);
     glow(dc, CLOCK, hot == CLOCK || fly::is_open(fly::Kind::Cal) && !fly::month_only(), cb, pal().bg, pal().hover, sc(8));
-    let (tm, dt) = clock_texts();
-    SelectObject(dc, f_bold);
-    text(dc, &tm, RECT { left: cb.left, top: cb.top, right: cb.right, bottom: mid + sc(1) }, pal().text, DT_CENTER);
-    SelectObject(dc, f_small);
-    text(dc, &dt, RECT { left: cb.left, top: mid - sc(1), right: cb.right, bottom: cb.bottom }, mix(pal().dim, pal().text, 0.35), DT_CENTER);
+    if minimal_pill() {
+        let line = clock_single_line();
+        SelectObject(dc, f_bold);
+        text(dc, &line, cb, pal().text, DT_CENTER);
+    } else {
+        let (tm, dt) = clock_texts();
+        SelectObject(dc, f_bold);
+        text(dc, &tm, RECT { left: cb.left, top: cb.top, right: cb.right, bottom: mid + sc(1) }, pal().text, DT_CENTER);
+        SelectObject(dc, f_small);
+        text(dc, &dt, RECT { left: cb.left, top: mid - sc(1), right: cb.right, bottom: cb.bottom }, mix(pal().dim, pal().text, 0.35), DT_CENTER);
+    }
     }
 
     if style().glass() {

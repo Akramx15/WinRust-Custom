@@ -476,6 +476,9 @@ pub(super) fn layout(w: i32) -> Layout {
     let sys = (power.0 - sc(4) - sys_w(), power.0 - sc(4));
     let wid = (sys.0 - widgets::width() - argus::width(), sys.0);
     let apps = (wid.0 - sc(24) * tray_count() as i32, wid.0);
+    if minimal_pill() {
+        return Layout { lead: 0, gear_x: 0, start_x: 0, x0: apps.0, bw: 0, gap, power, apps, sys, wid, clock, btn_x: Vec::new(), btn_w: Vec::new(), edge: false };
+    }
     let sl = i18n::style::start_left();
     let btns_len = primary_n() as i32;
     let lead = lead_keys().len() as i32;
@@ -545,6 +548,30 @@ pub(super) unsafe fn hit(hwnd: HWND, x: i32, y: i32) -> i32 {
     GetClientRect(hwnd, &mut r);
     // a side bar runs the same layout along its height
     let (x, l) = if vert() { (y, layout(r.bottom)) } else { (x, layout(r.right)) };
+    if minimal_pill() {
+        if x >= l.clock.1 {
+            return NONE;
+        }
+        if x >= l.clock.0 {
+            return CLOCK;
+        }
+        if x >= l.power.0 {
+            return power_keys().get(((x - l.power.0) / sc(32)) as usize).copied().unwrap_or(NONE);
+        }
+        if x >= l.sys.0 {
+            let d = x - l.sys.0;
+            let lw = sc(lang_slot());
+            let ww = sc(SYS_WIFI);
+            return if lw > 0 && d < lw { LANG } else if d < lw + ww { WIFI_I } else if d < lw + ww + sc(SYS_VOL) { VOL_I } else if BAT.get().0 >= 0 { BAT_I } else { NONE };
+        }
+        if x >= l.wid.0 {
+            return NONE;
+        }
+        if x >= l.apps.0 {
+            return TAPP + (x - l.apps.0) / sc(24);
+        }
+        return NONE;
+    }
     let (sl, gear) = (i18n::style::start_left(), opt(Opt::NoGear) == 0);
     if mac_dock() {
         let n = primary_n() as i32;
