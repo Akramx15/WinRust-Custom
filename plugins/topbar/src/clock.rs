@@ -16,6 +16,11 @@ pub(super) unsafe fn clock_texts() -> (String, String) {
     clock_texts_on(false)
 }
 
+pub(super) unsafe fn clock_single_line() -> String {
+    let (tm, dt) = clock_texts();
+    format!("{tm} · {dt}")
+}
+
 /// `side`: without the week number, which the side bar shows on a line of its own.
 pub(super) unsafe fn clock_texts_on(side: bool) -> (String, String) {
     let (off, h24) = clock_prefs();

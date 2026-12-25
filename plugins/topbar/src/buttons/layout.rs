@@ -32,6 +32,9 @@ pub(crate) fn layout(w: i32) -> Layout {
     let sys = (power.0 - sc(4) - sys_w(), power.0 - sc(4));
     let wid = (sys.0 - widgets::width() - argus::width(), sys.0);
     let apps = (wid.0 - sc(24) * tray_count() as i32, wid.0);
+    if minimal_pill() {
+        return Layout { lead: 0, gear_x: 0, start_x: 0, x0: apps.0, bw: 0, gap, power, apps, sys, wid, clock, btn_x: Vec::new(), btn_w: Vec::new(), edge: false };
+    }
     let sl = i18n::style::start_left();
     let btns_len = primary_n() as i32;
     let lead = lead_keys().len() as i32;
@@ -103,6 +106,9 @@ pub(crate) unsafe fn hit(hwnd: HWND, x: i32, y: i32) -> i32 {
     if !dropopen::inside(r.right, r.bottom, x, y) { return NONE; } // captured mouse events can be outside the bar
     // a side bar runs the same layout along its height
     let (x, l) = if vert() { (y, layout(r.bottom)) } else { (x, layout(r.right)) };
+    if minimal_pill() && (x < l.apps.0 || x >= l.clock.1) {
+        return NONE;
+    }
     let (sl, gear) = (i18n::style::start_left(), gear_on_bar());
     if mac_dock() {
         let n = primary_n() as i32;
@@ -129,6 +135,8 @@ pub(crate) unsafe fn hit(hwnd: HWND, x: i32, y: i32) -> i32 {
         if x < l.apps.0 {
             return NONE; // a divider's air
         }
+    } else if minimal_pill() {
+        // right-side controls only: fall through to shared clock/power/sys/widget/tray hit-testing
     } else if sl {
         if x < l.start_x + l.bw {
             return 0; // Start reaches all the way to the screen corner

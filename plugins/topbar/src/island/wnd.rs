@@ -19,7 +19,7 @@ pub(super) unsafe fn pointer_in(hwnd: HWND, open: bool) -> Option<(i32, i32)> {
         let m = if open { sc(8) } else { 0 };
         return (p.x >= r.left - m && p.x < r.right + m && p.y >= edge && p.y < r.bottom + m).then(|| (p.x - r.left, p.y - r.top));
     }
-    let cx = crate::barmon::left() + crate::barmon::width() / 2;
+    let cx = compute_island_x_beside_pill(crate::barmon::left(), crate::barmon::width(), sc(NUB.0 as i32), crate::minimal_pill_rect(), sc(8), sc(12)) + sc(NUB.0 as i32) / 2;
     ((p.x - cx).abs() <= sc(28) && p.y >= edge && p.y < edge + sc(3).max(2)).then_some((-1, -1))
 }
 
@@ -249,6 +249,13 @@ pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPA
                 s.dirty = true;
             });
             SetTimer(h, TIMER, FRAME_MS, None);
+            0
+        }
+        WM_MOUSEWHEEL => {
+            let bar = crate::BAR.load(Relaxed) as HWND;
+            if !bar.is_null() {
+                PostMessageW(bar, WM_MOUSEWHEEL, wp, lp);
+            }
             0
         }
         WM_MOUSEACTIVATE => MA_NOACTIVATE as LRESULT,

@@ -72,6 +72,7 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
     let win98 = style() == i18n::style::Style::Win98;
     let mark_gap = bar_mark_gap();
 
+    if !minimal_pill() {
     paint_lead(dc, &l, hot, f_glyph, cell);
 
     // Start, pinned apps, open windows (center)
@@ -163,6 +164,7 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
 
     // a hairline between the app buttons and the tray side
     fill(dc, RECT { left: l.apps.0 - sc(5), top: mid - sc(9), right: l.apps.0 - sc(5) + 1, bottom: mid + sc(9) }, pal().line, 0);
+    }
 
     if win98 { // the notification area is one sunken field
         fill(dc, RECT { left: l.apps.0 - sc(2), top, right: l.clock.1, bottom: bot }, mix(pal().bg, 0, 0.06), rad);
@@ -241,14 +243,19 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
         xd += sc(SYS_DEV);
     }
 
-    // time (semibold) over the date (dimmed); the cell is as wide as the wider line, so both get the same air
+    // time (semibold) over the date (dimmed), or crisp single line in Minimal Pill mode
     let cb = cell(l.clock.0, l.clock.1 - l.clock.0);
     glow(dc, CLOCK, hot == CLOCK || fly::is_open(fly::Kind::Cal) && !fly::month_only(), cb, pal().bg, pal().hover, sc(8));
-    let (tm, dt) = clock_texts();
-    SelectObject(dc, f_bold);
-    text(dc, &tm, RECT { left: cb.left, top: cb.top, right: cb.right, bottom: if dt.is_empty() { cb.bottom } else { mid + sc(1) } }, pal().text, DT_CENTER);
-    SelectObject(dc, f_small);
-    text(dc, &dt, RECT { left: cb.left, top: mid - sc(1), right: cb.right, bottom: cb.bottom }, mix(pal().dim, pal().text, 0.35), DT_CENTER);
+    if minimal_pill() {
+        SelectObject(dc, f_bold);
+        text(dc, &clock_single_line(), cb, pal().text, DT_CENTER);
+    } else {
+        let (tm, dt) = clock_texts();
+        SelectObject(dc, f_bold);
+        text(dc, &tm, RECT { left: cb.left, top: cb.top, right: cb.right, bottom: if dt.is_empty() { cb.bottom } else { mid + sc(1) } }, pal().text, DT_CENTER);
+        SelectObject(dc, f_small);
+        text(dc, &dt, RECT { left: cb.left, top: mid - sc(1), right: cb.right, bottom: cb.bottom }, mix(pal().dim, pal().text, 0.35), DT_CENTER);
+    }
     // Windows 7: the show-desktop strip at the bar's right end — layout() reserves sc(showdesk_w()) right of the
     // clock, and hit() sends a click there to SHOWDESK (#87's sliver, now wide enough to aim at)
     if win7() && !vert() {

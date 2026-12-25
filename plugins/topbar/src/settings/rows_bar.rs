@@ -180,6 +180,16 @@ pub(super) unsafe fn buttons_rows() -> Vec<Row> {
             relook(true);
         }),
         head(t!("Какие видны", "Which are shown", ja: "表示するボタン", pt: "Quais aparecem", zh: "显示哪些", es: "Cuáles se muestran", de: "Welche angezeigt werden", fr: "Éléments affichés", tr: "Hangileri görünsün?", tw: "顯示項目", ko: "표시할 항목", uk: "Які показувати")),
+        toggle(t!("Компактная плавающая пилюля", "Minimal floating pill", ja: "ミニマル浮遊ピル", pt: "Pílula flutuante minimalista", zh: "极简悬浮胶囊"), crate::opt(Opt::MinimalPill) != 0, tb(|| {
+            flip(Opt::MinimalPill);
+            let bar = BAR.load(Relaxed) as HWND;
+            if !bar.is_null() {
+                unsafe {
+                    crate::place(bar);
+                    crate::island::wake();
+                }
+            }
+        })).hint(t!("Только системный трей, виджеты, питание и часы в одну строку", "Tray, CPU/RAM, power and single-line clock only (FullWorkArea)")),
         toggle(t!("Скрывать пустую строку поиска в Пуске", "Hide the empty search box in Start", ja: "スタートの空の検索欄を隠す", pt: "Ocultar a caixa de pesquisa vazia no Iniciar", zh: "隐藏开始菜单搜索框（输入时显示）", cs: "Skrýt prázdné hledání v nabídce Start", es: "Ocultar el cuadro de búsqueda vacío en Inicio", de: "Leeres Suchfeld im Startmenü ausblenden", fr: "Masquer le champ de recherche vide dans Démarrer", tr: "Başlat'ta boş arama kutusunu gizle", tw: "隱藏開始功能表的空白搜尋框", ko: "시작 메뉴의 빈 검색 상자 숨기기", uk: "Приховувати порожній рядок пошуку в Пуску"), crate::opt(Opt::NoStartSearch) != 0, tb(|| {
             flip(Opt::NoStartSearch);
             crate::fly::preview_start_settings();

@@ -13,6 +13,7 @@ use super::*;
 use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering::Relaxed};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, GetKeyState};
 
+mod art;
 mod draw;
 mod feed;
 mod gfx;
@@ -20,6 +21,7 @@ mod layout;
 mod tick;
 mod wnd;
 
+use art::*;
 use draw::*;
 pub(crate) use feed::{keys, note, remind, update};
 use feed::{covered, poll_media, vol_glyph};

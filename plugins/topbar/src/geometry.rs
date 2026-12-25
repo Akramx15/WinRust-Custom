@@ -68,10 +68,26 @@ pub(super) fn dock_gap() -> i32 {
     if mac_dock() { sc(4) } else if dock() { sc(8) } else { 0 }
 }
 
-/// Screen x and width of the bar: the whole screen, the dock, or a centered bar sized to its contents.
+pub(crate) unsafe fn minimal_pill_content_w() -> i32 {
+    let power_w = if power_keys().is_empty() { 0 } else { sc(4) + sc(32) * power_keys().len() as i32 };
+    sc(10)
+        + sc(24) * tray_count() as i32
+        + widgets::width()
+        + argus::width()
+        + sys_w()
+        + sc(4)
+        + power_w
+        + clock_w()
+        + sc(10)
+}
+
+/// Screen x and width of the bar: the whole screen, the minimal pill, the dock, or a centered bar sized to its contents.
 pub(super) unsafe fn bar_x_w() -> (i32, i32) {
     let (cx, left) = (barmon::width(), barmon::left());
-    if mac_dock() {
+    if minimal_pill() {
+        let (x, w) = compute_minimal_pill_x_w(cx, minimal_pill_content_w(), sc(165), sc(240), sc(16));
+        (left + x, w)
+    } else if mac_dock() {
         let w = mac::width();
         (left + (cx - w) / 2, w)
     } else if dock() {
@@ -121,18 +137,18 @@ pub(super) unsafe fn fit_content_w() -> Option<i32> {
 
 /// Screen y of the bar's current top edge, slid away by the show/hide animation.
 pub(super) unsafe fn bar_y() -> i32 {
-    if at_top() { barmon::top() - bar_off() } else { bar_top() + bar_off() }
+    if at_top() { bar_top() - bar_off() } else { bar_top() + bar_off() }
 }
 
 /// Screen y of a popup of height `h` next to the bar: above it, or below it when the bar is at the top.
 pub(super) unsafe fn pop_y(h: i32) -> i32 {
-    if vert() { barmon::top() + barmon::height() - sc(8) - h } else if at_top() { barmon::top() + bar_h() + sc(8) } else { bar_top() - sc(8) - h }
+    if vert() { barmon::top() + barmon::height() - sc(8) - h } else if at_top() { bar_top() + bar_h() + sc(6) } else { bar_top() - sc(8) - h }
 }
 
 /// Height in px a popup next to the bar can take without leaving the screen (8 px kept free at both ends).
 pub(super) unsafe fn pop_room() -> i32 {
     let sh = barmon::height();
-    if vert() { sh - sc(16) } else if at_top() { sh - bar_h() - sc(16) } else { bar_top() - barmon::top() - sc(16) }
+    if vert() { sh - sc(16) } else if at_top() { sh - (bar_top() - barmon::top() + bar_h()) - sc(16) } else { bar_top() - barmon::top() - sc(16) }
 }
 
 pub(super) fn display_scale() -> f32 {
@@ -158,6 +174,9 @@ pub(super) fn icon_sc(v: i32) -> i32 {
 }
 
 pub(super) fn bar_h() -> i32 {
+    if minimal_pill() {
+        return sc(30);
+    }
     if mac_dock() {
         return mac::bar_height();
     }
@@ -201,6 +220,16 @@ pub(super) fn clock_w() -> i32 {
     if second::hides().clock {
         return 0;
     }
+    if minimal_pill() {
+        return unsafe {
+            let [_, _, _, f_bold] = bar_fonts();
+            let dc = CreateCompatibleDC(null_mut());
+            let line = clock_single_line();
+            let w = (text_size(dc, f_bold, &line).0 + 2 * sc(8)).max(sc(90));
+            DeleteDC(dc);
+            w
+        };
+    }
     clock_width_for(mac_dock())
 }
 
@@ -228,7 +257,7 @@ pub(super) fn clock_cell_w(tw: i32, dw: i32) -> i32 {
 
 /// Screen y of the bar's top edge when it is in place (bottom of its monitor, or its top in the tiling style).
 pub(super) unsafe fn bar_top() -> i32 {
-    if at_top() { barmon::top() } else { barmon::top() + barmon::height() - bar_h() - dock_gap() }
+    if at_top() { barmon::top() + if minimal_pill() { sc(3) } else { 0 } } else { barmon::top() + barmon::height() - bar_h() - dock_gap() }
 }
 
 #[cfg(test)]
@@ -238,5 +267,12 @@ mod scale_tests {
         assert_eq!(super::pick_scale(1.0, 1.5), 1.0);
         assert_eq!(super::pick_scale(2.0, 1.5), 2.0);
         assert_eq!(super::pick_scale(0.0, 1.5), 1.5);
+    }
+
+    #[test]
+    fn minimal_pill_hugs_right_margin_and_clamps() {
+        assert_eq!(crate::compute_minimal_pill_x_w(1920, 420, 165, 240, 16), (1335, 420));
+        assert_eq!(crate::compute_minimal_pill_x_w(1920, 120, 165, 240, 16), (1515, 240));
+        assert_eq!(crate::compute_minimal_pill_x_w(1920, 2400, 165, 240, 16), (16, 1739));
     }
 }

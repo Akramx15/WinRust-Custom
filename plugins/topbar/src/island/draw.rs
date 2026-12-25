@@ -9,7 +9,7 @@ pub(super) unsafe fn render(hwnd: HWND, m: Option<&crate::quick::Media>, alert: 
     let (lw, lh, alpha, phase, hot, timer_end) = ST.with_borrow(|s| (s.w, s.h, s.alpha, s.phase, s.hot, s.timer_end));
     let hud = ST.with_borrow(|s| s.hud.as_ref().map(|h| (h.glyph, h.text.clone(), h.level)));
     let (w, h) = (sc(lw.round() as i32).max(2), sc(lh.round() as i32).max(2));
-    let sx = crate::barmon::left() + (crate::barmon::width() - w) / 2;
+    let sx = compute_island_x_beside_pill(crate::barmon::left(), crate::barmon::width(), w, crate::minimal_pill_rect(), sc(8), sc(12));
     let sy = top_y();
 
     let screen = GetDC(null_mut());
@@ -69,11 +69,14 @@ pub(super) unsafe fn render(hwnd: HWND, m: Option<&crate::quick::Media>, alert: 
         };
         match m {
             Some(m) => {
-                // top row: a tile in the accent's tint, title over artist, the equalizer while it plays
+                // top row: album art (or fallback accent tile), title over artist, the equalizer while it plays
                 let art = RECT { left: sc(14), top: y(12), right: sc(50), bottom: y(48) };
-                round_fill(dc, art, mix(bg, accent, 0.28), sc(18) as f32);
-                SelectObject(dc, fonts.art);
-                text(dc, G_NOTE, art, accent, DT_CENTER);
+                let drew_art = m.art.as_deref().is_some_and(|b| draw_rounded_art(dc, art, sc(14) as f32, b));
+                if !drew_art {
+                    round_fill(dc, art, mix(bg, accent, 0.28), sc(18) as f32);
+                    SelectObject(dc, fonts.art);
+                    text(dc, G_NOTE, art, accent, DT_CENTER);
+                }
                 let right = w - sc(if m.playing { 44 } else { 16 });
                 SelectObject(dc, fonts.title);
                 let title = if m.title.is_empty() { t!("Без названия", "Untitled", ja: "タイトルなし", pt: "Sem título", zh: "无标题", es: "Sin título", de: "Ohne Titel", fr: "Sans titre", tr: "Başlıksız", tw: "未命名", uk: "Без назви") } else { &m.title };
@@ -185,10 +188,20 @@ pub(super) unsafe fn render(hwnd: HWND, m: Option<&crate::quick::Media>, alert: 
             SelectObject(dc, fonts.semi);
             text(dc, &mmss(left_ms), RECT { left: sc(30), top: top_pad, right: w - sc(10), bottom: h }, white, DT_CENTER);
         } else if let Some(m) = m.filter(|m| m.playing) {
-            // the clock pill with music: the equalizer on the left, the title on the right
-            equalizer(dc, sc(12), mid, phase, accent);
-            SelectObject(dc, fonts.small);
-            text(dc, &m.title, RECT { left: sc(38), top: top_pad, right: w - sc(12), bottom: h }, white, DT_LEFT);
+            // compact with music: mini cover art + title + right equalizer when thumbnail exists, else left equalizer + title
+            let side = (h - top_pad - sc(6)).clamp(sc(14), sc(20));
+            let ay = top_pad + (h - top_pad - side) / 2;
+            let art_r = RECT { left: sc(5), top: ay, right: sc(5) + side, bottom: ay + side };
+            let drew_art = m.art.as_deref().is_some_and(|b| draw_rounded_art(dc, art_r, sc(6) as f32, b));
+            if drew_art {
+                SelectObject(dc, fonts.small);
+                text(dc, &m.title, RECT { left: art_r.right + sc(6), top: top_pad, right: w - sc(34), bottom: h }, white, DT_LEFT);
+                equalizer(dc, w - sc(28), mid, phase, accent);
+            } else {
+                equalizer(dc, sc(12), mid, phase, accent);
+                SelectObject(dc, fonts.small);
+                text(dc, &m.title, RECT { left: sc(38), top: top_pad, right: w - sc(12), bottom: h }, white, DT_LEFT);
+            }
         } else if stats() && lw > (COMPACT.0 + COMPACT_STATS.0) / 2.0 {
             // the clock, then the processor, the memory and the network
             SelectObject(dc, fonts.semi);

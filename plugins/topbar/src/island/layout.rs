@@ -135,8 +135,11 @@ pub(super) fn spring(mut x: f32, mut v: f32, to: f32, dt: f32) -> (f32, f32) {
     (x, v)
 }
 
-/// The window's top-left y in screen px: under a bar at the top, else at the screen edge (a notch touches it).
+/// The window's top-left y in screen px: flush beside the Minimal Pill when active, under a bar at the top, else at the screen edge.
 pub(super) unsafe fn top_y() -> i32 {
+    if crate::minimal_pill() && at_top() {
+        return if notch() { crate::barmon::top() } else { bar_top() };
+    }
     edge_y() + if notch() { 0 } else { sc(TOP_GAP as i32) }
 }
 

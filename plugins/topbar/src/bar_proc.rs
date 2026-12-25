@@ -111,6 +111,12 @@ pub(super) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
             toggle_task_grid();
             dim::wake(hwnd);
         }
+        TOGGLE_PILL_HIDE => {
+            let hide = !MANUAL_HIDE.load(Relaxed);
+            MANUAL_HIDE.store(hide, Relaxed);
+            bar_anim(hwnd);
+            island::wake();
+        }
         WIN_NUM => win_num(wp),
         WIN_ARROW => win_arrow(wp, lp == 1),
         WIN_MIN => min_windows(wp),

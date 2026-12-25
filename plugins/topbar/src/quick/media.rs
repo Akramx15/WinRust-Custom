@@ -6,6 +6,7 @@ pub struct Media {
     pub title: String,
     pub artist: String,
     pub playing: bool,
+    pub art: Option<std::sync::Arc<Vec<u8>>>,
     pub app_id: String,
     /// Where the track is and how long it is, in ms (0 and 0: the player does not say). `pos` was true at `at`
     /// (ms of wall clock, see wall_ms): a playing track has moved on since.
@@ -72,6 +73,27 @@ fn session() -> Option<Session> {
     preferred_session(&manager()?)
 }
 
+fn read_thumbnail(p: &windows::Media::Control::GlobalSystemMediaTransportControlsSessionMediaProperties) -> Option<std::sync::Arc<Vec<u8>>> {
+    use windows::Storage::Streams::{DataReader, IRandomAccessStream};
+    use windows::core::Interface;
+    let thumb = p.Thumbnail().ok()?;
+    let stream = thumb.OpenReadAsync().ok()?.join().ok()?;
+    let ras: IRandomAccessStream = stream.cast().ok()?;
+    let size = ras.Size().ok()?;
+    if size == 0 || size > 4 * 1024 * 1024 {
+        return None;
+    }
+    let input = ras.GetInputStreamAt(0).ok()?;
+    let reader = DataReader::CreateDataReader(&input).ok()?;
+    let loaded = reader.LoadAsync(size as u32).ok()?.join().ok()? as usize;
+    if loaded == 0 {
+        return None;
+    }
+    let mut buf = vec![0u8; loaded];
+    reader.ReadBytes(&mut buf).ok()?;
+    Some(std::sync::Arc::new(buf))
+}
+
 pub(crate) fn read_media() {
     use windows::Media::Control::GlobalSystemMediaTransportControlsSessionPlaybackStatus as S;
     let m = session().and_then(|s| {
@@ -95,7 +117,13 @@ pub(crate) fn read_media() {
             })
             .unwrap_or((0, 0));
         let app_id = s.SourceAppUserModelId().map(|a| a.to_string()).unwrap_or_default();
-        Some(Media { session: Some(s), title: p.Title().map(|t| t.to_string()).unwrap_or_default(), artist: p.Artist().map(|t| t.to_string()).unwrap_or_default(), playing, app_id, pos, len, at })
+        let title = p.Title().map(|t| t.to_string()).unwrap_or_default();
+        let artist = p.Artist().map(|t| t.to_string()).unwrap_or_default();
+        let cached_art = MEDIA.lock().unwrap().as_ref()
+            .filter(|prev| prev.title == title && prev.artist == artist)
+            .and_then(|prev| prev.art.clone());
+        let art = cached_art.or_else(|| read_thumbnail(&p));
+        Some(Media { session: Some(s), title, artist, playing, art, app_id, pos, len, at })
     });
     *MEDIA.lock().unwrap() = m;
 }

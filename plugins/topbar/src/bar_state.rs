@@ -81,6 +81,26 @@ pub(crate) const EXPLORER_GONE: u32 = WM_APP + 24; // posted by watch_explorer: 
 pub(crate) const CLOSE_HOST: u32 = WM_APP + 27; // sent by close_bar: wp 0 = release host for Explorer, 1 = restore after rollback
 pub(crate) const HOST_TIMER: usize = 48; // tray host gone with explorer: is the new explorer the shell yet (host_back)
 pub(crate) const SNIP: u32 = WM_APP + 13; // posted by the keyboard hook: PrtSc / Win+Shift+S with no explorer to handle them
+pub(crate) const TOGGLE_PILL_HIDE: u32 = WM_APP + 51; // posted by the keyboard hook: Win+Shift+` -> toggle bar visibility
+pub(crate) static MANUAL_HIDE: AtomicBool = AtomicBool::new(false);
+pub(crate) static PILL_RECT: Mutex<Option<(i32, i32, i32, i32)>> = Mutex::new(None);
+/// Akram's ultra-slim floating top pill (tray + CPU/RAM + system + power + single-line clock; no app buttons/Start).
+pub(crate) fn minimal_pill() -> bool {
+    opt(Opt::MinimalPill) != 0 && !vert()
+}
+pub(crate) fn minimal_pill_rect() -> Option<(i32, i32, i32, i32)> {
+    *PILL_RECT.lock().unwrap()
+}
+pub(crate) fn is_manually_hidden() -> bool {
+    MANUAL_HIDE.load(Relaxed)
+}
+/// Pure placement calculation for Minimal Pill: hugs its right-aligned content while leaving `right_margin` free for window caption buttons.
+pub(crate) fn compute_minimal_pill_x_w(screen_w: i32, content_w: i32, right_margin: i32, min_w: i32, min_left: i32) -> (i32, i32) {
+    let max_w = (screen_w - right_margin - min_left).max(min_w);
+    let w = content_w.clamp(min_w, max_w);
+    let x = (screen_w - right_margin - w).max(min_left);
+    (x, w)
+}
 pub(crate) static EXPLORER_UP: AtomicBool = AtomicBool::new(true); // explorer's taskbar exists (it handles PrtSc itself then); refreshed by the bar
 
 /// Windows' own Win+Space switcher lives in Explorer (#400: seen as the shell with no taskbar but ours).
@@ -129,8 +149,8 @@ pub(crate) struct Cds {
 
 /// The bar's small settings: a number in a file of its own, 0 = the default. Read once, the paint code asks for them all the time.
 #[derive(Clone, Copy)]
-pub(crate) enum Opt { NoSearch, NoTaskView, NoGear, StartFirst, Keyboard, BigAltTab, HideDelay, SearchPill, FontPct, NoToasts, CpuWidget, MemWidget, NoStore, NoAltHover, MenuClick, OwnMonitor, PrtScRegion, NoKill, NeverCombine, PreviewGlass, AppIconPx, Island, IslandNotch, IslandSlim, NetWidget, NoSnip, FitContent, IslandKeepOpen, IndicatorStyle, StartGrid, NoDiscordCount, IslandRest, IslandQuiet, StartAll, ShotAlways, ShotNoClip, ShotNoFile, ShotFormat, ShotQuality, ShotUpload, ShotKey, GroupClick, NoDragSnap, TrayIconPx, GpuWidget, RecycleBin, NoLang, NoStartPins, NoIconContrast, Spacing, PowerOrder, MidNew, CompactStats, IslandStats, IslandSpeed, IslandDelay, IslandFullscreen, FloatDock, StartRecent, NoMenuHints, DragCancel, NavigationIconPx, RecNoSound, SecondNoStart, SecondNoPins, SecondNoTray, SecondNoClock, HideTrayIcons, Attention, NoStartSearch, ShotLens, ColorRgb, ShotHint, IslandAlertSize, DimIdle, DimStrength, DimDelay, NoNet, WheelWindow, NoChargeAnim, StartProgram, PrtScWindows, PreviewDelay, DockSpace, SideTitles, NoLowBattery }
-pub(crate) const OPTS: [(Opt, &str); 86] = [
+pub(crate) enum Opt { NoSearch, NoTaskView, NoGear, StartFirst, Keyboard, BigAltTab, HideDelay, SearchPill, FontPct, NoToasts, CpuWidget, MemWidget, NoStore, NoAltHover, MenuClick, OwnMonitor, PrtScRegion, NoKill, NeverCombine, PreviewGlass, AppIconPx, Island, IslandNotch, IslandSlim, NetWidget, NoSnip, FitContent, IslandKeepOpen, IndicatorStyle, StartGrid, NoDiscordCount, IslandRest, IslandQuiet, StartAll, ShotAlways, ShotNoClip, ShotNoFile, ShotFormat, ShotQuality, ShotUpload, ShotKey, GroupClick, NoDragSnap, TrayIconPx, GpuWidget, RecycleBin, NoLang, NoStartPins, NoIconContrast, Spacing, PowerOrder, MidNew, CompactStats, IslandStats, IslandSpeed, IslandDelay, IslandFullscreen, FloatDock, StartRecent, NoMenuHints, DragCancel, NavigationIconPx, RecNoSound, SecondNoStart, SecondNoPins, SecondNoTray, SecondNoClock, HideTrayIcons, Attention, NoStartSearch, ShotLens, ColorRgb, ShotHint, IslandAlertSize, DimIdle, DimStrength, DimDelay, NoNet, WheelWindow, NoChargeAnim, StartProgram, PrtScWindows, PreviewDelay, DockSpace, SideTitles, NoLowBattery, MinimalPill }
+pub(crate) const OPTS: [(Opt, &str); 87] = [
     (Opt::NoSearch, "topbar-no-search.txt"),
     (Opt::NoTaskView, "topbar-no-taskview.txt"),
     (Opt::NoGear, "topbar-no-gear.txt"),
@@ -217,6 +237,7 @@ pub(crate) const OPTS: [(Opt, &str); 86] = [
     (Opt::DockSpace, "topbar-dock-space.txt"), // 1: windows stop above the floating dock instead of reaching under it (#1604)
     (Opt::SideTitles, "topbar-side-titles.txt"), // 1: a bar on the left or right is wide, one row with the title per window (#1500)
     (Opt::NoLowBattery, "topbar-no-low-battery.txt"),
+    (Opt::MinimalPill, "topbar-minimal-pill.txt"), // 1: Akram's ultra-slim floating top pill
 ];
 
 thread_local! {
